@@ -99,3 +99,16 @@
 };
  */
 
+
+/* A20 experiment: use only the USB2 PHYs so the USB glue probe skips
+ * the g12a usb3-pcie PHY (which times out on A20). Also drop the
+ * VIM3L-specific phy-supply that toggles GPIOA_6.
+ */
+&usb2_phy1 {
+	/delete-property/ phy-supply;
+};
+
+&usb {
+	phys = <&usb2_phy0>, <&usb2_phy1>;
+	phy-names = "usb2-phy0", "usb2-phy1";
+};

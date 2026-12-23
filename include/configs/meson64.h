@@ -77,6 +77,8 @@
 #endif
 
 #include <config_distro_bootcmd.h>
+#undef CONFIG_BOOTCOMMAND
+#define CONFIG_BOOTCOMMAND "bootmenu"
 
 #ifndef CONFIG_EXTRA_ENV_SETTINGS
 #define CONFIG_EXTRA_ENV_SETTINGS \
@@ -90,6 +92,31 @@
 	"fdtoverlay_addr_r=0x01000000\0" \
 	"ramdisk_addr_r=0x13000000\0" \
 	"fdtfile=amlogic/" CONFIG_DEFAULT_DEVICE_TREE ".dtb\0" \
+	"bootmenu_0=Boot Linux (TF card)=run distro_bootcmd\0" \
+	"bootmenu_1=Boot Android=mmc dev 2; mw.b 0x3000000 0x42 1; mmc write 0x3000000 0x26c000 1; reset\0" \
+	"bootmenu_2=Rescue: USB burn (Amlogic)=mmc dev 2; mw.b 0x3000000 0x43 1; mmc write 0x3000000 0x26c000 1; reset\0" \
+	"bootmenu_3=Rescue: UMS (TF card to PC)=ums 0 mmc 1\0" \
+	"bootmenu_4=Rescue: UMS (eMMC to PC)=ums 0 mmc 2\0" \
+	"bootmenu_5=Rescue: fastboot=fastboot usb 0\0" \
+	"bootmenu_delay=2\0" \
+	"bootmenu_title=Powkiddy A20 MultiBoot\0" \
+	"fastboot_raw_partition_cache=0x36000 0x230000\0" \
+	"fastboot_raw_partition_env=0x26a000 0x4000\0" \
+	"fastboot_raw_partition_logo=0x272000 0x4000\0" \
+	"fastboot_raw_partition_recovery=0x27a000 0xc000\0" \
+	"fastboot_raw_partition_misc=0x28a000 0x4000\0" \
+	"fastboot_raw_partition_dtbo=0x292000 0x4000\0" \
+	"fastboot_raw_partition_cri_data=0x29a000 0x4000\0" \
+	"fastboot_raw_partition_param=0x2a2000 0x8000\0" \
+	"fastboot_raw_partition_boot=0x2ae000 0x8000\0" \
+	"fastboot_raw_partition_rsv=0x2ba000 0x8000\0" \
+	"fastboot_raw_partition_metadata=0x2c6000 0x8000\0" \
+	"fastboot_raw_partition_vbmeta=0x2d2000 0x1000\0" \
+	"fastboot_raw_partition_tee=0x2d7000 0x10000\0" \
+	"fastboot_raw_partition_vendor=0x2eb000 0xa0000\0" \
+	"fastboot_raw_partition_odm=0x38f000 0x40000\0" \
+	"fastboot_raw_partition_system=0x3d3000 0x280000\0" \
+	"fastboot_raw_partition_product=0x657000 0x40000\0" \
 	BOOTENV
 #endif
 

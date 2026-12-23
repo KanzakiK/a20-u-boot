@@ -171,6 +171,34 @@ static int meson_axg_gpio_request(struct udevice *dev,
 					     offset + priv->data->pin_base, 0);
 }
 
+static int meson_axg_gpio_set_flags(struct udevice *dev, unsigned int offset,
+				    ulong flags)
+{
+	struct meson_pinctrl *priv = dev_get_priv(dev->parent);
+	unsigned int pin = priv->data->pin_base + offset;
+	int ret;
+
+	if (flags & GPIOD_IS_OUT) {
+		ret = meson_gpio_direction_output(dev, offset,
+						 !!(flags & GPIOD_IS_OUT_ACTIVE));
+		if (ret)
+			return ret;
+	} else if (flags & GPIOD_IS_IN) {
+		ret = meson_gpio_direction_input(dev, offset);
+		if (ret)
+			return ret;
+	}
+
+	if (flags & GPIOD_PULL_UP)
+		return meson_pinconf_set(dev->parent, pin,
+					 PIN_CONFIG_BIAS_PULL_UP, 1);
+	if (flags & GPIOD_PULL_DOWN)
+		return meson_pinconf_set(dev->parent, pin,
+					 PIN_CONFIG_BIAS_PULL_DOWN, 1);
+
+	return 0;
+}
+
 static const struct dm_gpio_ops meson_axg_gpio_ops = {
 	.request = meson_axg_gpio_request,
 	.set_value = meson_gpio_set,
@@ -178,6 +206,7 @@ static const struct dm_gpio_ops meson_axg_gpio_ops = {
 	.get_function = meson_gpio_get_direction,
 	.direction_input = meson_gpio_direction_input,
 	.direction_output = meson_gpio_direction_output,
+	.set_flags = meson_axg_gpio_set_flags,
 };
 
 const struct driver meson_axg_gpio_driver = {

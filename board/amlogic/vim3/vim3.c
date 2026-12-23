@@ -39,6 +39,11 @@ int meson_ft_board_setup(void *blob, struct bd_info *bd)
 	unsigned int i2c_addr;
 	u32 *val;
 
+	if (fdt_node_check_compatible(gd->fdt_blob, 0, "powkiddy,a20") == 0) {
+		debug("A20: skipping Khadas MCU I2C probe\n");
+		return 0;
+	}
+
 	/* Find I2C device */
 	node = fdt_node_offset_by_compatible(gd->fdt_blob, -1, "khadas,mcu");
 	if (node < 0) {

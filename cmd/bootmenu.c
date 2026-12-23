@@ -13,6 +13,87 @@
 #include <malloc.h>
 #include <linux/delay.h>
 #include <linux/string.h>
+#include <asm/gpio.h>
+#include <errno.h>
+
+/* A20 handheld directional keys -> mainline U-Boot gpio labels
+ * UP=periphs-banks2, DOWN=periphs-banks3, RIGHT(SELECT)=periphs-banks5.
+ * Keys are active-low (pressed = 0).
+ */
+static const char *a20_gpio_names[] = {
+	"periphs-banks2",	/* UP */
+	"periphs-banks3",	/* DOWN */
+	"periphs-banks5",	/* RIGHT / SELECT */
+};
+#define A20_GPIO_UP	0
+#define A20_GPIO_DOWN	1
+#define A20_GPIO_SELECT	2
+
+/* Cached gpio descriptors for the three directional keys */
+static struct gpio_desc a20_key_gpios[3];
+static int a20_keys_ready;
+
+/* Request the three directional gpios once at bootmenu start. */
+static void a20_keys_init(void)
+{
+	int i;
+
+	if (a20_keys_ready)
+		return;
+	for (i = 0; i < 3; i++) {
+		if (dm_gpio_lookup_name(a20_gpio_names[i], &a20_key_gpios[i]))
+			continue;
+		if (dm_gpio_request(&a20_key_gpios[i], "bootmenu-key"))
+			continue;
+		dm_gpio_set_dir_flags(&a20_key_gpios[i], GPIOD_IS_IN | GPIOD_PULL_UP);
+	}
+	a20_keys_ready = 1;
+}
+
+/* Return 1 if the given directional key is currently pressed (low). */
+/* Edge detection: remember previous state of each key */
+#define A20_KEY_DEBOUNCE	5
+static int a20_key_prev[3];
+static int a20_key_count[3];
+
+/* Return 1 only after five consecutive pressed samples (debounced edge). */
+static int a20_key_pressed(int idx)
+{
+	int ret;
+
+	if (!a20_keys_ready)
+		return 0;
+	ret = dm_gpio_get_value(&a20_key_gpios[idx]);
+	if (ret < 0)
+		return 0;
+
+	if (ret != 0) {	/* active low: released */
+		a20_key_prev[idx] = 0;
+		a20_key_count[idx] = 0;
+		return 0;
+	}
+
+	if (a20_key_count[idx] < A20_KEY_DEBOUNCE)
+		a20_key_count[idx]++;
+	if (a20_key_count[idx] < A20_KEY_DEBOUNCE || a20_key_prev[idx])
+		return 0;
+
+	a20_key_prev[idx] = 1;
+	printf("\n[A20KEY] %s PRESSED (debounced edge)\n",
+	       a20_gpio_names[idx]);
+	return 1;
+}
+
+/* Debug: dump all three key values (call once per autoboot second) */
+static void a20_keys_dump(void)
+{
+	if (!a20_keys_ready)
+		return;
+	printf("\n[A20KEY] up=%d down=%d right=%d\n",
+	       dm_gpio_get_value(&a20_key_gpios[0]),
+	       dm_gpio_get_value(&a20_key_gpios[1]),
+	       dm_gpio_get_value(&a20_key_gpios[2]));
+}
 
 /* maximum bootmenu entries */
 #define MAX_COUNT	99
@@ -94,20 +175,45 @@ static void bootmenu_autoboot_loop(struct bootmenu_data *menu,
 	while (menu->delay > 0) {
 		for (i = 0; i < 100; ++i) {
 			if (!tstc()) {
+				/* Poll A20 directional keys; any press stops autoboot */
+				if (a20_key_pressed(A20_GPIO_UP)) {
+					menu->delay = -1;
+					*key = KEY_UP;
+					break;
+				}
+				if (a20_key_pressed(A20_GPIO_DOWN)) {
+					menu->delay = -1;
+					*key = KEY_DOWN;
+					break;
+				}
+				if (a20_key_pressed(A20_GPIO_SELECT)) {
+					menu->delay = -1;
+					*key = KEY_SELECT;
+					break;
+				}
 				WATCHDOG_RESET();
 				mdelay(10);
 				continue;
 			}
 
-			menu->delay = -1;
 			c = getchar();
 
+			/*
+			 * The A20 UART RX can deliver cold-boot noise bytes.  Only
+			 * stop the countdown for an unambiguous console key;
+			 * discard other bytes and keep counting down.
+			 */
+			if (c != '\e' && c != '\r' && c != '\n' && c != 0x3)
+				continue;
+
+			menu->delay = -1;
 			switch (c) {
 			case '\e':
 				*esc = 1;
 				*key = KEY_NONE;
 				break;
 			case '\r':
+			case '\n':
 				*key = KEY_SELECT;
 				break;
 			case 0x3: /* ^C */
@@ -140,6 +246,20 @@ static void bootmenu_loop(struct bootmenu_data *menu,
 {
 	int c;
 
+	/* Poll A20 directional keys during selection phase */
+	if (a20_key_pressed(A20_GPIO_UP)) {
+		*key = KEY_UP;
+		return;
+	}
+	if (a20_key_pressed(A20_GPIO_DOWN)) {
+		*key = KEY_DOWN;
+		return;
+	}
+	if (a20_key_pressed(A20_GPIO_SELECT)) {
+		*key = KEY_SELECT;
+		return;
+	}
+
 	if (*esc == 1) {
 		if (tstc()) {
 			c = getchar();
@@ -153,6 +273,19 @@ static void bootmenu_loop(struct bootmenu_data *menu,
 		}
 	} else {
 		while (!tstc()) {
+			/* Poll A20 keys while waiting for serial input */
+			if (a20_key_pressed(A20_GPIO_UP)) {
+				*key = KEY_UP;
+				return;
+			}
+			if (a20_key_pressed(A20_GPIO_DOWN)) {
+				*key = KEY_DOWN;
+				return;
+			}
+			if (a20_key_pressed(A20_GPIO_SELECT)) {
+				*key = KEY_SELECT;
+				return;
+			}
 			WATCHDOG_RESET();
 			mdelay(10);
 		}
@@ -417,7 +550,7 @@ static void menu_display_statusline(struct menu *m)
 	printf(ANSI_CURSOR_POSITION, menu->count + 5, 1);
 	puts(ANSI_CLEAR_LINE);
 	printf(ANSI_CURSOR_POSITION, menu->count + 6, 1);
-	puts("  Press UP/DOWN to move, ENTER to select, ESC/CTRL+C to quit");
+	puts("  UP/DOWN: move, RIGHT: select, ESC/CTRL+C: quit");
 	puts(ANSI_CLEAR_LINE_TO_END);
 	printf(ANSI_CURSOR_POSITION, menu->count + 7, 1);
 	puts(ANSI_CLEAR_LINE);
@@ -426,6 +559,8 @@ static void menu_display_statusline(struct menu *m)
 static void bootmenu_show(int delay)
 {
 	int init = 0;
+
+	a20_keys_init();
 	void *choice = NULL;
 	char *title = NULL;
 	char *command = NULL;
